@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'io.github.kdayotte.whiteout'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'io.github.kdayotte.whiteout'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()   // must grow for an update to install
+        versionName = "1.1.${versionCode}"
+    }
+    signingConfigs {
+        // Only for installing the APK by hand: the key is public, but it has to stay the same so that updates
+        // install over the old version. A Play Store release needs its own private key.
+        sideload {
+            storeFile = file('../sideload.keystore')
+            storePassword = 'android'
+            keyAlias = 'sideload'
+            keyPassword = 'android'
+        }
+    }
+    buildTypes { release { signingConfig = signingConfigs.sideload } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'androidx.webkit:webkit:1.18.0' }
+
+// The game itself is built by `node build.mjs --android`.
+tasks.register('checkGame') {
+    def page = file('src/main/assets/www/index.html')
+    doLast { if (!page.exists()) throw new GradleException('Run "npm ci" and "npm run build:android" in the repository root first.') }
+}
+tasks.named('preBuild') { dependsOn 'checkGame' }

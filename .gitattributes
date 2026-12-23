@@ -7,3 +7,6 @@ src/art.gen.js linguist-generated
 *.hdr binary
 *.jpg binary
 *.png binary
+*.keystore binary
+*.jar binary
+gradlew text eol=lf

@@ -2,17 +2,22 @@
 // It talks to the screen only through `io` (see main.js).
 import { LOC, ADJ, CARDS, THREATS, SURVIVORS, DIFFICULTY, SUPPLY_LIST, THREAT_LIST,
          MAX_HEALTH, MAX_WARMTH, MAX_AMMO, MAX_NOISE, HAND_LIMIT, ACTIONS, LOCS } from './data.js';
+import { seededRng, generateBoard, applyBoard, distances } from './board.js';
+import { generateMissions, tileText, stepsAt, stepRequirements, needText } from './missions.js';
 
-const SAVE_KEY = 'whiteout-save-v1';
+const SAVE_KEY = 'whiteout-save-v2', LAST_ROUTES_KEY = 'whiteout-last-routes';   // v1 saves had the old fixed board
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pickRandom = a => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+const CHEAP = ['scrap', 'bandage', 'warmers'];   // when several cards would do, a mission step takes these first
 
 export class Game {
   constructor(io) { this.io = io; this.G = null; this.busy = false; }
 
   // ------------------------------------------------------------ setup
-  newGame(survivor, difficulty) {
+  // Every game gets its own board and missions. `setup` ({ board, missions }) can fix them, for tests.
+  newGame(survivor, difficulty, setup = this.randomSetup()) {
     let uid = 1;
     const supply = [];
     for (const [id, n] of SUPPLY_LIST) for (let i = 0; i < n; i++) supply.push({ uid: uid++, id });
@@ -21,13 +26,17 @@ export class Game {
     const S = SURVIVORS[survivor], D = DIFFICULTY[difficulty];
     const G = this.G = {
       survivor, difficulty, stormMax: D.storm, nextUid: uid,
+      board: setup.board, missions: setup.missions,
       loc: 'dorm', health: MAX_HEALTH, warmth: MAX_WARMTH, ammo: S.ammo, noise: 0, storm: 1, round: 1,
       actions: ACTIONS, hand: [], supply: shuffle(supply), supplyDiscard: [], threat: shuffle(threat), threatDiscard: [],
-      zombies: [], crates: Object.fromEntries(LOCS.map(l => [l.id, l.crates])),
-      power: false, antenna: false, evacRound: null, fuelTaken: 0,
+      zombies: [], crates: {},
+      power: false, fuelTaken: 0,
       used: {}, freeColdMove: survivor === 'mara', lastStand: survivor === 'priya',
       lastThreat: null, log: [], over: null, phase: 'player', kills: 0,
     };
+    this.applySetup();
+    // rooms with nothing else to offer this game hold one more crate
+    G.crates = Object.fromEntries(LOCS.map(l => [l.id, l.crates + (!l.ability && !stepsAt(G.missions, l.id).length ? 1 : 0)]));
     for (const id of S.start) { // take starting gear out of the deck
       const i = G.supply.findIndex(c => c.id === id);
       G.hand.push(i >= 0 ? G.supply.splice(i, 1)[0] : { uid: G.nextUid++, id });
@@ -39,23 +48,69 @@ export class Game {
     }
     for (const l of D.zombies) this.spawn(l, true);
     this.log(`New game: ${S.title} (${D.label}). Escape Kessel Ridge before Storm ${D.storm} runs out.`, 'sys');
+    this.log(`Ways out this time: ${G.missions.routes.map(rt => rt.title).join(', or ')}.`, 'goal');
     this.save(); this.io.sync();
+  }
+  randomSetup(seed = Math.floor(Math.random() * 2 ** 32)) {
+    let last = [];
+    try { last = JSON.parse(localStorage.getItem(LAST_ROUTES_KEY)) || []; } catch {}
+    const rng = seededRng(seed), board = generateBoard(rng), missions = generateMissions(rng, board, last);
+    try { localStorage.setItem(LAST_ROUTES_KEY, JSON.stringify(missions.routes.map(r => r.id))); } catch {}
+    return { board, missions };
+  }
+  applySetup() {   // point the shared location data at this game's board and missions
+    applyBoard(this.G.board);
+    for (const l of LOCS) l.text = tileText(l.id, this.G.missions);
   }
   save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.G)); } catch {} }
   static hasSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && !s.over ? s : null; } catch { return null; } }
-  load() { this.G = Game.hasSave(); if (this.G) { this.G.phase = 'player'; this.io.sync(); } return !!this.G; }
+  load() { this.G = Game.hasSave(); if (this.G) { this.G.phase = 'player'; this.applySetup(); this.io.sync(); } return !!this.G; }
   clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch {} }
 
   // ------------------------------------------------------------ helpers
   log(msg, kind = '') { this.G.log.push({ msg, kind, round: this.G.round }); if (this.G.log.length > 200) this.G.log.shift(); this.io.log(msg, kind); }
   zombiesAt(loc) { return this.G.zombies.filter(z => z.loc === loc).length; }
   hasCard(id) { return this.G.hand.find(c => c.id === id); }
-  partsCard() { return this.hasCard('parts') || (this.G.survivor === 'jonas' && this.hasCard('scrap')); }
-  dist(from) { // BFS distances from a tile
-    const d = { [from]: 0 }, q = [from];
-    while (q.length) { const a = q.shift(); for (const b of ADJ[a]) if (d[b] === undefined) { d[b] = d[a] + 1; q.push(b); } }
-    return d;
+  // ---- mission steps
+  accepts(need, cardId) { return need.any.includes(cardId) || (cardId === 'scrap' && this.G.survivor === 'jonas' && need.any.includes('parts')); }
+  // One different card from the backpack for each need (null where there is none), using as few useful cards as it can.
+  cardsFor(needs) {
+    let best = needs.map(() => null);
+    const count = a => a.filter(Boolean).length;
+    const tryFrom = (i, chosen) => {
+      if (i === needs.length) { if (count(chosen) > count(best)) best = chosen; return; }
+      for (const id of this.preferred(needs[i])) {
+        const c = this.G.hand.find(h => h.id === id && !chosen.includes(h));
+        if (c) tryFrom(i + 1, [...chosen, c]);
+      }
+      tryFrom(i + 1, [...chosen, null]);
+    };
+    tryFrom(0, []);
+    return best;
   }
+  preferred(need) { const ids = Object.keys(CARDS).filter(id => this.accepts(need, id)); const rank = id => CHEAP.includes(id) ? CHEAP.indexOf(id) : CHEAP.length; return ids.sort((a, b) => rank(a) - rank(b)); }
+  stepCost(s) { return this.G.survivor === 'jonas' ? Math.min(1, s.cost) : s.cost; }
+  arrivalRound(s) {   // the round help arrives for a step that waits for it (null: not called yet)
+    const call = Object.values(this.G.missions.steps).find(x => x.route === s.route && x.wait);
+    return call?.doneRound ? call.doneRound + call.wait : null;
+  }
+  // Everything a step asks for, with whether you have it now.
+  checks(s) {
+    const G = this.G, list = [];
+    if (s.after) { const p = G.missions.steps[s.after]; list.push({ ok: !!p.doneRound, txt: `"${p.title}" done`, why: `First: ${p.title}` }); }
+    if (s.power) list.push({ ok: G.power, txt: 'Power is ON', why: 'Restore Power first' });
+    if (s.arrival && (!s.after || G.missions.steps[s.after].doneRound)) { const at = this.arrivalRound(s); list.push({ ok: !!at && G.round >= at, txt: at ? `Help arrives in round ${at}` : 'Help has arrived (call it first)', why: at ? `Arrives in round ${at}` : 'Nobody has been called' }); }
+    if (s.kills) list.push({ ok: G.kills >= s.kills, txt: `Zombies destroyed: ${Math.min(G.kills, s.kills)} of ${s.kills}`, why: `Destroy ${s.kills - G.kills} more zombie(s)` });
+    const cards = this.cardsFor(s.needs);
+    s.needs.forEach((n, i) => {
+      let txt = needText(n);
+      if (G.survivor === 'jonas' && n.any.includes('parts') && !n.any.includes('scrap')) txt += ', or Scrap Metal';
+      list.push({ ok: !!cards[i], txt, why: `Need ${needText(n, true)}` });
+    });
+    return list;
+  }
+  stepReady(s) { return !s.doneRound && this.checks(s).every(c => c.ok); }
+  dist(from) { return distances(ADJ, from); }
   spawn(loc, quiet) {
     this.G.zombies.push({ uid: this.G.nextUid++, loc });
     if (!quiet) this.log(`A zombie appears in the ${LOC[loc].name}.`, 'bad');
@@ -165,13 +220,19 @@ export class Game {
       }
     }
     add({ group: 'fight', key: 'fight:fists', label: 'Fight: bare hands', icon: '✊', sub: '1d · 6', reason: !z ? 'No zombies here' : '', run: () => this.fight(null, here) });
+    for (const s of stepsAt(G.missions, here)) if (!s.doneRound) add({ group: 'tile', ...this.stepOption(s) });
     const t = this.tileAction(); if (t) add({ group: 'tile', ...t });
     return list;
+  }
+  stepOption(s) {
+    const missing = this.checks(s).find(c => !c.ok);
+    return { key: 'step:' + s.id, label: s.title, icon: s.icon, cost: this.stepCost(s), mission: true,
+             sub: s.final ? 'escape!' : stepRequirements(s) || 'mission step',
+             reason: missing ? missing.why : this.zombiesAt(s.loc) ? 'Zombies are here' : '', run: () => this.doStep(s) };
   }
   tileAction() {
     const G = this.G, here = G.loc, z = this.zombiesAt(here);
     const blocked = z ? 'Zombies are here' : '';
-    const jonas = G.survivor === 'jonas';
     switch (here) {
       case 'dorm': return { key: 'rest', label: 'Rest', icon: '🛏️', sub: '+2 Warmth', reason: blocked || (G.warmth >= MAX_WARMTH ? 'Already warm' : ''), run: () => this.simple(() => this.warm(2, 'Rest')) };
       case 'mess': return { key: 'stove', label: 'Hot stove', icon: '🍲', sub: '+1 Warmth, heal 1', reason: blocked || (G.used.mess ? 'Used this round' : ''), run: () => this.simple(() => { G.used.mess = true; this.warm(1, 'Hot stove'); this.heal(1, 'Hot stove'); }) };
@@ -179,11 +240,6 @@ export class Game {
       case 'fuel': return { key: 'siphon', label: 'Siphon fuel', icon: '⛽', sub: `${2 - G.fuelTaken} left · +2 Noise`, reason: blocked || (G.fuelTaken >= 2 ? 'Tanks are dry' : ''), run: () => this.siphon() };
       case 'weather': return { key: 'forecast', label: 'Forecast', icon: '🌡️', sub: 'reorder top 2 Threats', reason: blocked, run: () => this.forecast() };
       case 'workshop': return { key: 'tinker', label: 'Tinker', icon: '🔧', sub: 'discard 2 → Spare Parts', reason: blocked || (G.hand.length < 2 ? 'Need 2 cards to discard' : !this.findParts() ? 'No Spare Parts left anywhere' : ''), run: () => this.tinker() };
-      case 'gen': return { key: 'power', label: 'Restore Power', icon: '⚡', sub: 'spend Fuel Can + Spare Parts', reason: G.power ? 'Power is already ON' : blocked || (!this.hasCard('fuel') ? 'Need a Fuel Can' : !this.partsCard() ? 'Need Spare Parts' : ''), run: () => this.restorePower() };
-      case 'radio': return { key: 'antenna', label: 'Repair Antenna', icon: '📡', cost: jonas ? 1 : 2, sub: `${jonas ? 1 : 2} Actions · needs Toolkit`, reason: G.antenna ? 'Already repaired' : blocked || (!G.power ? 'Restore Power first' : !this.hasCard('toolkit') ? 'Need a Toolkit' : ''), run: () => this.repairAntenna() };
-      case 'command': return { key: 'evac', label: 'Call Evac', icon: '🖥️', sub: 'helicopter in 3 rounds', reason: G.evacRound ? `Helicopter due round ${G.evacRound}` : blocked || (!G.antenna ? 'Repair the Antenna first' : ''), run: () => this.callEvac() };
-      case 'heli': return { key: 'board', label: 'Board helicopter', icon: '🚁', sub: 'escape!', reason: !G.evacRound ? 'No helicopter called' : G.round < G.evacRound ? `Lands in round ${G.evacRound}` : blocked, run: () => this.simple(() => this.end(true, 'You boarded the helicopter and lifted off into the storm.')) };
-      case 'garage': return { key: 'snowcat', label: 'Escape by Snowcat', icon: '🚜', cost: jonas ? 1 : 2, sub: `${jonas ? 1 : 2} Actions · Keys + Fuel + Parts`, reason: blocked || (!this.hasCard('keys') ? 'Need Snowcat Keys' : !this.hasCard('fuel') ? 'Need a Fuel Can' : !this.partsCard() ? 'Need Spare Parts' : ''), run: () => this.snowcat() };
     }
     return null;
   }
@@ -267,16 +323,14 @@ export class Game {
     for (const pile of [G.supply, G.supplyDiscard]) { const i = pile.indexOf(p); if (i >= 0) pile.splice(i, 1); }
     G.hand.push(p); this.log('Tinkered together some Spare Parts.', 'good');
   }
-  restorePower() {
+  doStep(s) {
     const G = this.G;
-    this.discardCard(this.hasCard('fuel').uid); this.discardCard(this.partsCard().uid);
-    G.power = true; this.log('⚡ POWER RESTORED. The station hums back to life.', 'goal');
-  }
-  repairAntenna() { this.G.antenna = true; this.log('📡 ANTENNA REPAIRED. The radio crackles.', 'goal'); }
-  callEvac() { this.G.evacRound = this.G.round + 3; this.log(`🚁 EVAC CALLED. The helicopter will land in round ${this.G.evacRound}. Get to the Helipad!`, 'goal'); }
-  snowcat() {
-    this.discardCard(this.hasCard('fuel').uid); this.discardCard(this.partsCard().uid);
-    this.end(true, 'The Snowcat roars to life and you plow down the mountain.');
+    this.cardsFor(s.needs).forEach((c, i) => { if (s.needs[i].spend) this.discardCard(c.uid); });
+    s.doneRound = G.round;
+    this.log(`${s.icon} Mission step done: ${s.title}.`, 'goal');
+    if (s.id === 'power') { G.power = true; this.log('The Power is ON. The station hums back to life.', 'goal'); }
+    if (s.wait) this.log(`${s.arrives} will arrive in round ${G.round + s.wait}.`, 'goal');
+    if (s.final) this.end(true, G.missions.routes.find(rt => rt.id === s.route).win);
   }
   async useCard(uid) { // free action: consumables
     const G = this.G, c = G.hand.find(x => x.uid === uid); if (!c || this.busy || G.over || G.phase !== 'player') return;
@@ -352,8 +406,12 @@ export class Game {
       G.storm += 1;
       if (G.storm > G.stormMax) { this.end(false, 'The storm buried Kessel Ridge. Nobody is coming now.'); return; }
       G.round += 1; G.actions = ACTIONS; G.used = {}; G.freeColdMove = G.survivor === 'mara';
-      if (G.evacRound && G.round === G.evacRound) this.log('🚁 The helicopter has LANDED on the Helipad! Board it!', 'goal');
-      else if (G.evacRound && G.round < G.evacRound) this.log(`Helicopter lands in ${G.evacRound - G.round} round(s).`, 'goal');
+      for (const c of Object.values(G.missions.steps)) {
+        if (!c.wait || !c.doneRound) continue;
+        const left = c.doneRound + c.wait - G.round, last = Object.values(G.missions.steps).find(x => x.route === c.route && x.final);
+        if (left === 0) this.log(`${last.icon} ${c.arrives} is HERE. Get to the ${LOC[last.loc].name}!`, 'goal');
+        else if (left > 0) this.log(`${c.arrives} arrives in ${left} round(s).`, 'goal');
+      }
       if (G.storm === G.stormMax) this.log('⚠ Final round: the storm hits its peak at the end of this round.', 'bad');
       this.log(`— Round ${G.round}: ${G.actions} Actions —`, 'sys');
     } finally {

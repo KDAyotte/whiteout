@@ -10,3 +10,10 @@ meta.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Android build output (the game assets come from: npm run build:android)
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/local.properties

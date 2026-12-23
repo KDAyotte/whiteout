@@ -6,7 +6,7 @@ import { Game } from './game.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const urlCache = new Map();
+const urlCache = new WeakMap();   // tiles are redrawn every game, so let old pictures go
 const urlOf = cv => { if (!urlCache.has(cv)) urlCache.set(cv, cv.toDataURL()); return urlCache.get(cv); };
 const faceUrl = face => urlOf(cardCanvas(face));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -49,6 +49,8 @@ let scene = null;   // created in boot(), once the painted art has loaded
 function makeScene() {
   scene = createScene($('#gl'), {
     onPick: ud => openReader(ud),
+    missionState: id => { const s = game.G.missions.steps[id]; return s.doneRound ? 'done' : game.stepReady(s) ? 'ready' : 'todo'; },
+    helpArrived: id => { const at = game.arrivalRound(game.G.missions.steps[id]); return !!at && game.G.round >= at; },
     onDblPick: ud => { if (ud.kind === 'tile') { closeReader(); scene.focusLoc(ud.loc.id); } },
   });
   scene.setKeysEnabled(() => !anyOverlay());
@@ -101,7 +103,7 @@ const io = {
   },
   over(o) {
     render();
-    setTimeout(() => openModal(`<p class="big">${o.won ? '🚁' : '💀'}</p><h2>${o.won ? 'You escaped!' : 'Game over'}</h2>
+    setTimeout(() => openModal(`<p class="big">${o.won ? '🏔️' : '💀'}</p><h2>${o.won ? 'You escaped!' : 'Game over'}</h2>
       <div class="note">${esc(o.why)}</div><div class="note">Rounds survived: ${o.round} · Zombies destroyed: ${o.kills}</div>
       <div class="row"><button data-r="look">Look at the table</button><button class="primary" data-r="new">New game</button></div>`,
       r => r, true).then(r => { if (r === 'new') startScreen(); }), 900);
@@ -143,7 +145,7 @@ function infoFor(ud) {
     const l = ud.loc;
     const zs = G ? G.zombies.filter(z => z.loc === l.id).length : 0;
     return { img: urlOf(tileCanvas(l)), wide: true, html: `<h2>${l.icon} ${esc(l.name)}</h2><div class="type">${l.out ? 'Outdoor · entering costs 1 Warmth' : 'Indoor'}</div>${esc(l.text).replace(/\n/g, '<br>')}
-      <p><b>Crates left:</b> ${G ? G.crates[l.id] : l.crates} &nbsp; <b>Zombies here:</b> ${zs}${G && G.loc === l.id ? ' &nbsp; <b style="color:var(--acc)">You are here</b>' : ''}</p>
+      <p><b>Crates left:</b> ${G.crates[l.id]} &nbsp; <b>Zombies here:</b> ${zs}${G && G.loc === l.id ? ' &nbsp; <b style="color:var(--acc)">You are here</b>' : ''}</p>
       <p><b>Connects to:</b><br>${ADJ[l.id].map(o => `${LOC[o].out ? '❄' : '▫'} ${esc(LOC[o].name)}`).join('<br>')}</p>` };
   }
   if (ud.kind === 'deck') return { img: urlOf(backCanvas(ud.deck)), html: `<h2>${esc(ud.label)}</h2><div class="type">${ud.count ?? 0} cards left</div>Face-down deck.` };
@@ -201,16 +203,13 @@ function render() {
     <span>Ammo ${G.ammo}</span>${pips(G.ammo, MAX_AMMO, '#b08d3c')}
     <span>Noise ${G.noise}</span>${pips(G.noise, MAX_NOISE, '#8e44ad')}`;
   $('#stormTxt').innerHTML = `❄ Round ${G.round} · Storm ${G.storm} of ${G.stormMax}${G.storm >= G.stormMax ? ' · <b style="color:var(--bad)">FINAL ROUND</b>' : ''}`;
-  const has = id => G.hand.some(c => c.id === id);
-  const hasParts = has('parts') || (G.survivor === 'jonas' && has('scrap'));
   const ck = (ok, txt) => `<div class="${ok ? 'done' : 'todo'}">${ok ? '✔' : '○'} ${txt}</div>`;
-  $('#goals').innerHTML = `<span class="hint">details${isPhone() ? '' : ' (M)'} ›</span><b>Helicopter route</b>
-    ${ck(G.power, G.power ? 'Power restored' : `Restore Power <small>(Generator Shed: Fuel ${has('fuel') ? '✓' : '✗'} + Parts ${hasParts ? '✓' : '✗'})</small>`)}
-    ${ck(G.antenna, G.antenna ? 'Antenna repaired' : `Repair Antenna <small>(Radio Tower: Toolkit ${has('toolkit') ? '✓' : '✗'})</small>`)}
-    ${ck(!!G.evacRound, `Call Evac <small>(Command Room)</small>`)}
-    ${ck(G.evacRound && G.round >= G.evacRound, G.evacRound ? `Board at Helipad <small>(lands round ${G.evacRound})</small>` : 'Board at Helipad')}
-    <b>Snowcat route</b> <small>(Garage)</small>
-    ${ck(has('keys'), 'Snowcat Keys')}${ck(has('fuel'), 'Fuel Can')}${ck(hasParts, 'Spare Parts')}`;
+  const goal = id => {
+    const s = G.missions.steps[id], left = s.doneRound ? [] : game.checks(s).filter(c => !c.ok).map(c => c.why);
+    return ck(s.doneRound, `${esc(s.title)} <small>(${esc(LOC[s.loc].name)}${s.doneRound ? '' : left.length ? ': ' + esc(left.join(', ')) : ': ready'})</small>`);
+  };
+  $('#goals').innerHTML = `<span class="hint">details${isPhone() ? '' : ' (M)'} ›</span>` +
+    G.missions.routes.map(rt => `<b>${rt.icon} ${esc(rt.title)}</b>${rt.steps.map(goal).join('')}`).join('');
   const lo = (v, n) => v <= n ? ' class="lo"' : '';
   $('#hud').innerHTML = `<span${lo(G.health, 2)}>❤ <b>${G.health}</b></span><span${lo(G.warmth, 1)}>🔥 <b>${G.warmth}</b></span>
     <span>🔫 <b>${G.ammo}</b></span><span>🔊 <b>${G.noise}</b></span><span>⚡ <b>${G.actions}</b></span>
@@ -228,7 +227,7 @@ function renderActions() {
   const G = game.G, el = $('#actions');
   const opts = game.options();
   const here = LOC[G.loc], z = G.zombies.filter(q => q.loc === G.loc).length;
-  const btn = o => `<button class="opt ${o.group === 'move' ? 'move' : ''}" data-k="${o.key}" ${o.enabled ? '' : 'disabled'} title="${esc(o.reason || '')}">
+  const btn = o => `<button class="opt ${o.group === 'move' ? 'move' : ''} ${o.mission ? 'mission' : ''}" data-k="${o.key}" ${o.enabled ? '' : 'disabled'} title="${esc(o.reason || '')}">
       <span class="l">${o.icon ? o.icon + ' ' : ''}${esc(o.label)}${o.cost > 1 ? ` <small>(${o.cost} Actions)</small>` : ''}</span><span class="s">${esc(o.reason && !o.enabled ? o.reason : o.sub || '')}</span></button>`;
   const group = g => opts.filter(o => o.group === g);
   const busy = G.phase !== 'player' || game.busy;
@@ -259,53 +258,45 @@ function renderHand() {
 // ------------------------------------------------------------ missions screen
 function missionsModal() {
   const G = game.G; if (!G || modal.classList.contains('open')) return;
-  const jonas = G.survivor === 'jonas';
   const has = id => G.hand.some(c => c.id === id);
-  const hasParts = has('parts') || (jonas && has('scrap'));
   const d = game.dist(G.loc);
   const zAt = l => G.zombies.filter(z => z.loc === l).length;
-  const need = (ok, txt) => `<li class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${txt}</li>`;
-  const step = (n, title, loc, needs, cost, effect, done) => {
-    const ready = !done && needs.every(x => x.ok);
-    const L = LOC[loc], z = zAt(loc);
+  const need = (ok, txt) => `<li class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${esc(txt)}</li>`;
+  const effect = s => s.final ? 'YOU WIN.' : s.id === 'power' ? 'Power ON. Lights Flicker threats stop spawning zombies.' : s.wait ? `${s.arrives} arrives ${s.wait} rounds later.` : 'the next step opens up.';
+  const step = (s, n) => {
+    const done = !!s.doneRound, checks = done ? [] : game.checks(s), ready = !done && checks.every(c => c.ok);
+    const L = LOC[s.loc], z = zAt(s.loc), cost = game.stepCost(s);
     return `<div class="mstep ${done ? 'done' : ready ? 'ready' : ''}">
       <img src="${urlOf(tileCanvas(L))}">
       <div class="mtxt">
-        <div class="mhead"><b>${n ? n + '. ' : ''}${esc(title)}</b><span class="chip">${done ? 'DONE' : ready ? 'READY' : 'NOT YET'}</span></div>
-        <div class="msub">${L.icon} ${esc(L.name)} · ${L.out ? 'Outdoor ❄' : 'Indoor'} · ${d[loc] === 0 ? '<b style="color:var(--acc)">you are here</b>' : `${d[loc]} move${d[loc] > 1 ? 's' : ''} away`}${z ? ` · <span style="color:var(--bad)">${z} zombie${z > 1 ? 's' : ''} there</span>` : ''}</div>
-        <ul>${needs.map(x => need(x.ok, x.txt)).join('')}${z && !done ? need(false, 'Room must be clear of zombies') : ''}</ul>
-        <div class="msub">Costs ${cost} Action${cost > 1 ? 's' : ''} → ${esc(effect)}</div>
+        <div class="mhead"><b>${n ? n + '. ' : ''}${s.icon} ${esc(s.title)}</b><span class="chip">${done ? 'DONE' : ready ? 'READY' : 'NOT YET'}</span></div>
+        <div class="msub">${L.icon} ${esc(L.name)} · ${L.out ? 'Outdoor ❄' : 'Indoor'} · ${d[s.loc] === 0 ? '<b style="color:var(--acc)">you are here</b>' : `${d[s.loc]} move${d[s.loc] > 1 ? 's' : ''} away`}${z ? ` · <span style="color:var(--bad)">${z} zombie${z > 1 ? 's' : ''} there</span>` : ''}</div>
+        <ul>${checks.map(c => need(c.ok, c.txt)).join('')}${z && !done ? need(false, 'Room must be clear of zombies') : ''}</ul>
+        <div class="msub">Costs ${cost} Action${cost > 1 ? 's' : ''} → ${esc(effect(s))}</div>
       </div>
-      <button data-r="fly:${loc}">Show on board</button></div>`;
+      <button data-r="fly:${s.loc}">Show on board</button></div>`;
   };
+  const steps = G.missions.steps, inRoutes = new Set(G.missions.routes.flatMap(rt => rt.steps));
   const count = (pile, id) => pile.filter(c => c.id === id).length;
-  const where = (id, extra = '') => {
+  const otherWays = { fuel: `Fuel Depot: Siphon (${2 - G.fuelTaken} left)`, parts: 'Workshop: Tinker (discard any 2 cards)', scrap: G.survivor === 'jonas' ? 'Counts as Spare Parts for Jonas' : '' };
+  const where = id => {
     const inDeck = count(G.supply, id), inDisc = count(G.supplyDiscard, id);
     return `<tr><td>${CARDS[id].icon} ${esc(CARDS[id].title)}</td><td>${has(id) ? '<b style="color:var(--good)">In your backpack</b>' : '—'}</td>
-      <td>${inDeck} in Supply deck${inDisc ? `, ${inDisc} in discard` : ''}</td><td>${extra}</td></tr>`;
+      <td>${inDeck} in Supply deck${inDisc ? `, ${inDisc} in discard` : ''}</td><td>${otherWays[id] || ''}</td></tr>`;
   };
-  const landed = G.evacRound && G.round >= G.evacRound;
+  const wanted = Object.keys(CARDS).filter(id => [...inRoutes].some(k => !steps[k].doneRound && steps[k].needs.some(n => game.accepts(n, id))));
   openModal(`<h2>Missions</h2>
-    <div class="note">Round ${G.round} · Storm ${G.storm} of ${G.stormMax}: <b>${G.stormMax - G.storm + 1} round(s) left</b> before the storm buries the station.</div>
-    <div class="mroute"><h3>🚁 Route 1: Helicopter evac (4 steps, in order)</h3>
-      ${step(1, 'Restore Power', 'gen', [{ ok: has('fuel'), txt: 'Fuel Can (spent)' }, { ok: hasParts, txt: `Spare Parts (spent)${jonas ? ', or Scrap Metal' : ''}` }], 1, 'Power ON. Lights Flicker threats stop spawning zombies.', G.power)}
-      ${step(2, 'Repair the Antenna', 'radio', [{ ok: G.power, txt: 'Power is ON' }, { ok: has('toolkit'), txt: 'Toolkit (you keep it)' }], jonas ? 2 - 1 : 2, 'Antenna fixed. The radio works.', G.antenna)}
-      ${step(3, 'Call Evac', 'command', [{ ok: G.antenna, txt: 'Antenna repaired' }], 1, 'The helicopter lands 3 rounds later.', !!G.evacRound)}
-      ${step(4, 'Board the helicopter', 'heli', [{ ok: !!landed, txt: G.evacRound ? `Helicopter has landed (round ${G.evacRound})` : 'Helicopter has landed (call it first)' }], 1, 'YOU WIN.', false)}
-    </div>
-    <div class="mroute"><h3>🚜 Route 2: Snowcat (1 step, needs 3 items)</h3>
-      ${step(0, 'Escape by Snowcat', 'garage', [{ ok: has('keys'), txt: 'Snowcat Keys' }, { ok: has('fuel'), txt: 'Fuel Can (spent)' }, { ok: hasParts, txt: `Spare Parts (spent)${jonas ? ', or Scrap Metal' : ''}` }], jonas ? 1 : 2, 'YOU WIN.', false)}
-    </div>
-    <div class="mroute"><h3>🔍 Where to find mission items</h3>
-      <table class="mtable"><tr><th>Item</th><th>You</th><th>Cards left</th><th>Other ways</th></tr>
-      ${where('fuel', `Fuel Depot: Siphon (${2 - G.fuelTaken} left)`)}
-      ${where('parts', `Workshop: Tinker (discard any 2 cards)${jonas ? '; Scrap Metal works for you' : ''}`)}
-      ${where('toolkit')}${where('keys')}
-      ${jonas ? where('scrap', 'Counts as Spare Parts for Jonas') : ''}</table>
+    <div class="note">Finish either route to escape. Round ${G.round} · Storm ${G.storm} of ${G.stormMax}: <b>${G.stormMax - G.storm + 1} round(s) left</b> before the storm buries the station.</div>
+    ${G.missions.routes.map((rt, i) => `<div class="mroute"><h3>${rt.icon} Route ${i + 1}: ${esc(rt.title)} (${rt.steps.length} step${rt.steps.length > 1 ? 's, in order' : ''})</h3>
+      ${rt.steps.map((id, k) => step(steps[id], rt.steps.length > 1 ? k + 1 : 0)).join('')}</div>`).join('')}
+    ${inRoutes.has('power') ? '' : `<div class="mroute"><h3>⚡ Optional</h3>${step(steps.power, 0)}</div>`}
+    ${wanted.length ? `<div class="mroute"><h3>🔍 Where to find mission items</h3>
+      <table class="mtable"><tr><th>Item</th><th>You</th><th>Cards left</th><th>Other ways</th></tr>${wanted.map(where).join('')}</table>
       <div class="msub" style="margin-top:6px">Search a room with crates (📦) to draw from the Supply deck. Storage draws 2; the Virology Lab draws 2, keep 1.</div>
-    </div>
+    </div>` : ''}
     <div class="row" style="margin-top:14px"><button class="primary" data-r="close">Close</button></div>`,
     r => r, false).then(r => { if (r && r.startsWith('fly:')) scene.focusLoc(r.slice(4)); });
+  dialog.scrollTop = 0;
 }
 
 // ------------------------------------------------------------ start screen / menu
@@ -313,7 +304,7 @@ async function startScreen() {
   let surv = 'mara', diff = 'normal';
   const saved = Game.hasSave();
   const r = await openModal(`<h2>WHITEOUT: Kessel Ridge Station</h2>
-    <div class="note">A blizzard has cut off the station. The dead are walking. Get out: by helicopter or by snowcat.</div>
+    <div class="note">A blizzard has cut off the station. The dead are walking. Every game has a new board and new ways out.</div>
     <div class="cards">${Object.keys(SURVIVORS).map(id => `<img src="${faceUrl('v:' + id)}" data-s="${id}" class="${id === surv ? 'sel' : ''}">`).join('')}</div>
     <div class="diff">${Object.entries(DIFFICULTY).map(([k, d]) => `<button data-d="${k}" class="${k === diff ? 'sel' : ''}">${d.label} · ${d.zombies.length} zombies · Storm ${d.storm}</button>`).join('')}</div>
     <div class="row">${saved ? `<button data-r="continue">Continue saved game (round ${saved.round})</button>` : ''}<button data-r="rules">Quick rules</button><button class="primary" data-r="start">Start</button></div>`,
@@ -326,10 +317,11 @@ async function startScreen() {
   if (r === 'continue') { game.load(); return; }
   game.newGame(surv, diff);
   scene.setView('overview');
+  missionsModal();   // this game's ways out
 }
 function quickRules() {
   return openModal(`<h2>Quick rules</h2><div style="text-align:left;max-width:680px;line-height:1.55;font-size:14.5px">
-    <p><b>Win</b> by escaping: <b>Helicopter</b> (Restore Power → Repair Antenna → Call Evac → board at the Helipad when it lands) or <b>Snowcat</b> (at the Garage with Keys + Fuel Can + Spare Parts).<br>
+    <p><b>Win</b> by finishing either of this game's two escape routes. The board, the routes, and the places and items they need are different every game: open <b>Missions</b> to see them.<br>
     <b>Lose</b> if your Health hits 0 or the Storm track runs out.</p>
     <p><b>Each round you get 4 Actions:</b> Move to a connected tile · Search (take a crate, draw a card, +1 Noise) · Fight (roll dice for your weapon) · Use the room. Consumable cards (Med Kit, Ammo…) are free to use.</p>
     <p><b>Outdoors</b> (❄ tiles) entering costs 1 Warmth, and ending the round outside costs 1 more. At 0 Warmth the cold wounds you instead.<br>
@@ -376,6 +368,14 @@ addEventListener('keydown', e => {
   if (v) scene.setView(v);
 });
 
+// The Android app calls this for the Back button. Returns false when there was nothing to close.
+window.whiteoutBack = () => {
+  if (reader.classList.contains('open')) { closeReader(); return true; }
+  if (modal.classList.contains('open')) { if (modal.dataset.noesc || !modalResolve) return false; modalResolve(null); return true; }
+  if (isPhone() && document.body.dataset.sheet) { openSheet(''); return true; }
+  return false;
+};
+
 applyPhone();
 preloadArt().then(() => {
   makeScene();
@@ -383,4 +383,5 @@ preloadArt().then(() => {
   const boot = $('#boot'); if (boot && !$('#bootMsg').style.whiteSpace) boot.style.display = 'none';
   startScreen();
   window.__whiteout = { game, scene };
+  console.log('whiteout: ready');   // the Android smoke test waits for this
 });

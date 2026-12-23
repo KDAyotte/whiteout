@@ -8,11 +8,13 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LOCS, LOC, EDGES, ADJ, CARDS } from './data.js';
 import { cardCanvas, backCanvas, tileCanvas, matCanvas, playerMatCanvas, stormCanvas, stormSpaceU,
-         footprintCanvas, dieFace, tokenCanvas, badgeCanvas, setSnowImage, TRACKS } from './art.js';
+         footprintCanvas, dieFace, tokenCanvas, badgeCanvas, setSnowImage, clearTiles, TRACKS } from './art.js';
 import { ASSETS, MODELS } from './assets.js';
+import { stepsAt } from './missions.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export function createScene(canvas, { onPick, onDblPick }) {
+// missionState(stepId) -> 'done' | 'ready' | 'todo' and helpArrived(stepId) -> bool come from the rules engine.
+export function createScene(canvas, { onPick, onDblPick, missionState, helpArrived }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -85,44 +87,58 @@ export function createScene(canvas, { onPick, onDblPick }) {
   const pickables = [];
   const BASE_Y = 0.08;
   const footTex = tex(footprintCanvas());
-  for (const [a, b] of EDGES) {
-    const A = LOC[a], B = LOC[b], out = A.out || B.out;
-    const dx = B.x - A.x, dz = B.z - A.z, len = Math.hypot(dx, dz);
-    let m;
-    if (out) {
-      const t = footTex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(len / 1.4, 1); t.needsUpdate = true;
-      const n = snowNor.clone(); n.repeat.set(len / 2, 0.3); n.needsUpdate = true;
-      m = std({ map: t, normalMap: n, roughness: 0.85 });
-    }
-    else m = std({ color: '#59606b', roughness: 0.6, normalMap: leatherNor, normalScale: new THREE.Vector2(0.3, 0.3) });
-    const path = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, out ? 0.55 : 0.75), m);
-    path.position.set((A.x + B.x) / 2, BASE_Y + 0.015, (A.z + B.z) / 2);
-    path.rotation.y = -Math.atan2(dz, dx); path.receiveShadow = true; scene.add(path);
-  }
-
   const TILE = { w: 3.3, h: 2.27, t: 0.14 };
   const TILE_TOP = BASE_Y + TILE.t + 0.03;
-  const tiles = {};
-  const crateMeshes = {};
+
+  // ---------- the board: tiles, paths and crates. Laid out again whenever a different board is in play.
+  const tileGeo = new THREE.BoxGeometry(TILE.w, TILE.t, TILE.h);
+  const indoorSide = std({ color: '#7b7466', roughness: 0.9 });
+  const indoorPath = std({ color: '#59606b', roughness: 0.6, normalMap: leatherNor, normalScale: new THREE.Vector2(0.3, 0.3) });
   const crateMat = std({ color: '#e0a83a', roughness: 0.5, emissive: '#3a2400' }), crateGeo = new THREE.BoxGeometry(0.28, 0.22, 0.28);
+  const tiles = {}, crateMeshes = {};
+  let paths = [], boardKey = null;
   for (const l of LOCS) {
-    const top = std({ map: tex(tileCanvas(l)), roughness: l.out ? 0.75 : 0.85, ...(l.out ? { normalMap: snowNor, normalScale: new THREE.Vector2(0.6, 0.6) } : {}) });
-    const m = topFaced(new THREE.BoxGeometry(TILE.w, TILE.t, TILE.h), top, l.out ? snowSide : std({ color: '#7b7466', roughness: 0.9 }));
-    m.position.set(l.x, BASE_Y + TILE.t / 2 + 0.03, l.z); m.castShadow = m.receiveShadow = true;
-    m.userData = { kind: 'tile', loc: l, hoverMat: top };
-    scene.add(m); pickables.push(m); tiles[l.id] = m;
-    crateMeshes[l.id] = [];
-    for (let i = 0; i < l.crates; i++) {
-      const c = new THREE.Mesh(crateGeo, crateMat);
-      c.position.set(l.x - TILE.w / 2 + 0.3 + i * 0.36, TILE_TOP + 0.11, l.z - 0.02);   // left edge, above the ability panel
-      c.rotation.y = (i - 1) * 0.15; c.castShadow = true; scene.add(c); crateMeshes[l.id].push(c);
+    const top = std({ roughness: l.out ? 0.75 : 0.85, ...(l.out ? { normalMap: snowNor, normalScale: new THREE.Vector2(0.6, 0.6) } : {}) });
+    const m = topFaced(tileGeo, top, l.out ? snowSide : indoorSide);
+    m.castShadow = m.receiveShadow = true; m.userData = { kind: 'tile', loc: l, hoverMat: top };
+    scene.add(m); pickables.push(m); tiles[l.id] = m; crateMeshes[l.id] = [];
+  }
+  function paintTile(l) { const t = tiles[l.id].userData.hoverMat; t.map?.dispose(); t.map = tex(tileCanvas(l)); t.needsUpdate = true; }
+  function layBoard(G) {
+    clearTiles();
+    for (const p of paths) { scene.remove(p); p.geometry.dispose(); if (p.material !== indoorPath) { p.material.map.dispose(); p.material.normalMap.dispose(); p.material.dispose(); } }
+    paths = EDGES.map(([a, b]) => {
+      const A = LOC[a], B = LOC[b], out = A.out || B.out;
+      const dx = B.x - A.x, dz = B.z - A.z, len = Math.hypot(dx, dz);
+      let m = indoorPath;
+      if (out) {
+        const t = footTex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(len / 1.4, 1); t.needsUpdate = true;
+        const n = snowNor.clone(); n.repeat.set(len / 2, 0.3); n.needsUpdate = true;
+        m = std({ map: t, normalMap: n, roughness: 0.85 });
+      }
+      const path = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, out ? 0.55 : 0.75), m);
+      path.position.set((A.x + B.x) / 2, BASE_Y + 0.015, (A.z + B.z) / 2);
+      path.rotation.y = -Math.atan2(dz, dx); path.receiveShadow = true; scene.add(path); return path;
+    });
+    for (const l of LOCS) {
+      tiles[l.id].position.set(l.x, BASE_Y + TILE.t / 2 + 0.03, l.z);
+      paintTile(l);
+      for (const c of crateMeshes[l.id]) scene.remove(c);
+      crateMeshes[l.id] = Array.from({ length: G.crates[l.id] }, (_, i) => {
+        const c = new THREE.Mesh(crateGeo, crateMat);
+        c.position.set(l.x - TILE.w / 2 + 0.3 + i * 0.36, TILE_TOP + 0.11, l.z - 0.02);   // left edge, above the ability panel
+        c.rotation.y = (i - 1) * 0.15; c.castShadow = true; scene.add(c); return c;
+      });
+      badges[l.id].position.set(l.x, TILE_TOP + 1.9, l.z - 0.6);
     }
+    // pieces from the last game start fresh on the new board
+    for (const f of zombieFigs.values()) scene.remove(f);
+    zombieFigs.clear();
+    if (survivorFig) { scene.remove(survivorFig); survivorFig = null; survivorId = null; }
+    layMissions(G);
   }
   // once the snow photo has loaded, repaint the outdoor tiles with it
-  snowImage.onload = () => {
-    setSnowImage(snowImage);
-    for (const l of LOCS) if (l.out) { const t = tiles[l.id].userData.hoverMat; t.map.dispose(); t.map = tex(tileCanvas(l)); t.needsUpdate = true; }
-  };
+  snowImage.onload = () => { setSnowImage(snowImage); if (boardKey) for (const l of LOCS) if (l.out) paintTile(l); };
   snowImage.src = ASSETS.snowDiff;
 
   // ---------- figures
@@ -184,14 +200,9 @@ export function createScene(canvas, { onPick, onDblPick }) {
     gltf.load(url, res => {
       models[name] = normalize(res.scene, MODEL_SIZE[name]);
       if (name === 'zombie') { for (const f of zombieFigs.values()) dress(f); }
-      else if (name === 'snowcat') placeSnowcat();
-      else if (name === 'helicopter') { heli.clear(); heli.add(models.helicopter.clone()); heli.userData.rotor = null; }
+      else if (name === 'snowcat' || name === 'helicopter') { for (const v of vehicles) if (v.model === name) { v.group.clear(); v.group.add(models[name].clone()); v.group.userData.rotor = null; } }
       else if (survivorFig && survivorFig.userData.kind === name) dress(survivorFig);
     }, undefined, err => console.warn('model failed', name, err));
-  }
-  function placeSnowcat() {
-    const s = models.snowcat.clone(); const l = LOC.garage;
-    s.scale.setScalar(0.85); s.position.set(l.x + 1.05, TILE_TOP, l.z - 0.62); s.rotation.y = -0.25; scene.add(s);
   }
   const SURV_COL = { mara: '#ff8a2a', jonas: '#f2c230', priya: '#3fb6c9', tuck: '#4b6fd6' };
   let survivorFig = null, survivorId = null;
@@ -257,21 +268,48 @@ export function createScene(canvas, { onPick, onDblPick }) {
   stormMarker.position.set(0, BASE_Y + 0.14, -8.75); stormMarker.castShadow = true; scene.add(stormMarker);
   const stormX = i => -5.6 + stormSpaceU(i, stormLen) * 11.2;
 
-  // ---------- objective tokens
+  // ---------- mission tokens and vehicles, placed for each game's missions
   // big round markers on a stand, tilted toward the player so they read from the table edge
-  function token(icon, bg, label, x, z) {
-    const top = std({ map: tex(tokenCanvas(icon, bg, label)), roughness: 0.5 });
-    const g = new THREE.Group();
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.45, 12), std({ color: '#30363e', metalness: 0.4 }));
-    post.position.y = 0.22; g.add(post);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.07, 40), [std({ color: '#ddd' }), top, std({ color: '#222' })]);
-    m.position.y = 0.55; m.rotation.x = 0.9; m.castShadow = true; g.add(m);
-    g.position.set(x, TILE_TOP, z); scene.add(g);
-    m.userData.group = g; return m;
+  const postGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.45, 12), postMat = std({ color: '#30363e', metalness: 0.4 });
+  const discGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.07, 40), discSide = std({ color: '#ddd' }), discBase = std({ color: '#222' });
+  function token(x, z) {
+    const group = new THREE.Group(), face = std({ roughness: 0.5 });
+    const post = new THREE.Mesh(postGeo, postMat); post.position.y = 0.22; group.add(post);
+    const disc = new THREE.Mesh(discGeo, [discSide, face, discBase]);
+    disc.position.y = 0.55; disc.rotation.x = 0.9; disc.castShadow = true; group.add(disc);
+    group.position.set(x, TILE_TOP, z); scene.add(group);
+    return { group, face, key: '' };
   }
-  const tokPower = token('⚡', '#444', 'OFF', LOC.gen.x + 1.3, LOC.gen.z - 0.58);
-  const tokAntenna = token('📡', '#444', 'BROKEN', LOC.radio.x + 1.3, LOC.radio.z - 0.58);
-  const tokEvac = token('🚁', '#444', 'NO CALL', LOC.command.x + 1.3, LOC.command.z - 0.58);
+  const TOKEN_SPOTS = [[1.3, -0.58], [0.4, -0.75], [-0.5, -0.75], [-1.3, -0.58]];
+  let tokens = {}, vehicles = [];
+  const finalStep = (G, rt) => G.missions.steps[rt.steps[rt.steps.length - 1]];
+  function layMissions(G) {
+    for (const t of Object.values(tokens)) { scene.remove(t.group); t.face.map?.dispose(); t.face.dispose(); }
+    for (const v of vehicles) scene.remove(v.group);
+    tokens = {};
+    vehicles = G.missions.routes.filter(rt => rt.vehicle).map(rt => {
+      const step = finalStep(G, rt), l = LOC[step.loc], heli = rt.vehicle === 'helicopter';
+      const group = models[rt.vehicle] ? new THREE.Group().add(models[rt.vehicle].clone()) : heli ? simpleHelicopter() : new THREE.Group();
+      if (heli) { group.position.set(l.x + 0.3, TILE_TOP, l.z - 0.1); group.rotation.y = 0.4; }
+      else { group.scale.setScalar(0.85); group.position.set(l.x + 1.05, TILE_TOP, l.z - 0.62); group.rotation.y = -0.25; }
+      scene.add(group);
+      return { model: rt.vehicle, parked: rt.parked, stepId: step.id, group };
+    });
+    for (const l of LOCS) {
+      // a vehicle marks its own spot, so its step needs no token and the others start further left
+      const here = stepsAt(G.missions, l.id), own = here.filter(s => vehicles.some(v => v.stepId === s.id));
+      here.filter(s => !own.includes(s)).forEach((s, i) => { const [ox, oz] = TOKEN_SPOTS[(i + own.length) % TOKEN_SPOTS.length]; tokens[s.id] = token(l.x + ox, l.z + oz); });
+    }
+  }
+  const STATE = { done: { text: 'DONE', bg: '#2e8b57', col: '#7fd18b' }, ready: { text: 'READY', bg: '#b5651d', col: '#ffb347' }, todo: { text: 'TO DO', bg: '#444', col: '#9aa6b4' } };
+  function syncMissions(G) {
+    for (const [id, t] of Object.entries(tokens)) {
+      const state = missionState(id);
+      if (t.key === state) continue;
+      t.key = state; t.face.map?.dispose(); t.face.map = tex(tokenCanvas(G.missions.steps[id].icon, STATE[state].bg, STATE[state].text)); t.face.needsUpdate = true;
+    }
+    for (const v of vehicles) v.group.visible = !!v.parked || helpArrived(v.stepId);
+  }
 
   // floating labels above every tile
   const badges = {};
@@ -279,7 +317,7 @@ export function createScene(canvas, { onPick, onDblPick }) {
   for (const l of LOCS) {
     const sm = new THREE.SpriteMaterial({ depthTest: false, transparent: true, toneMapped: false });
     const s = new THREE.Sprite(sm); s.renderOrder = 20;
-    s.position.set(l.x, TILE_TOP + 1.9, l.z - 0.6); s.scale.set(4.2, 1.25, 1);
+    s.scale.set(4.2, 1.25, 1);
     s.userData.key = ''; overlay.add(s); badges[l.id] = s;
   }
   function badgeItems(G, id) {
@@ -287,10 +325,7 @@ export function createScene(canvas, { onPick, onDblPick }) {
     if (G.loc === id) items.push({ icon: '🧍', text: 'YOU', col: '#ffb347' });
     if (z) items.push({ icon: '🧟', text: z, col: '#ff6b5b' });
     if (G.crates[id]) items.push({ icon: '📦', text: G.crates[id], col: '#ffcf5a' });
-    if (id === 'gen') items.push({ icon: '⚡', text: G.power ? 'ON' : 'OFF', col: G.power ? '#7fd18b' : '#9aa6b4' });
-    if (id === 'radio') items.push({ icon: '📡', text: G.antenna ? 'FIXED' : 'BROKEN', col: G.antenna ? '#7fd18b' : '#9aa6b4' });
-    if (id === 'command') items.push({ icon: '📞', text: G.evacRound ? 'CALLED' : 'NO CALL', col: G.evacRound ? '#7fd18b' : '#9aa6b4' });
-    if (id === 'heli' && G.evacRound) items.push({ icon: '🚁', text: G.round >= G.evacRound ? 'LANDED' : `R${G.evacRound}`, col: '#ffd75e' });
+    for (const s of stepsAt(G.missions, id)) { const st = STATE[missionState(s.id)]; items.push({ icon: s.icon, text: st.text, col: st.col }); }
     if (id === 'fuel') items.push({ icon: '⛽', text: 2 - G.fuelTaken, col: '#8fc9ff' });
     return items;
   }
@@ -311,12 +346,9 @@ export function createScene(canvas, { onPick, onDblPick }) {
       s.visible = labelsOn;
     }
   }
-  const setToken = (m, icon, bg, label) => { m.material[1].map.dispose(); m.material[1].map = tex(tokenCanvas(icon, bg, label)); m.material[1].needsUpdate = true; };
-  const tokState = {};
-
-  // helicopter (simple model) on helipad, shown once landed
-  const heli = new THREE.Group();
-  {
+  // plain helicopter, used until the painted model has loaded
+  function simpleHelicopter() {
+    const heli = new THREE.Group();
     const red = std({ color: '#c0392b', roughness: 0.4 }), dark = std({ color: '#222', roughness: 0.5 });
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), red); body.scale.set(1.5, 0.9, 0.9); body.position.y = 0.6; heli.add(body);
     const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 1.4, 12), red); tail.rotation.z = Math.PI / 2; tail.position.set(-1.2, 0.7, 0); heli.add(tail);
@@ -325,9 +357,8 @@ export function createScene(canvas, { onPick, onDblPick }) {
     const rotor = new THREE.Group(); rotor.position.y = 1.05;
     for (const a of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.02, 0.1), dark); b.rotation.y = a; rotor.add(b); }
     heli.add(rotor); heli.userData.rotor = rotor;
-    heli.position.set(LOC.heli.x + 0.3, TILE_TOP, LOC.heli.z - 0.1); heli.rotation.y = 0.4;
     heli.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    heli.visible = false; scene.add(heli);
+    return heli;
   }
 
   // ---------- player mat
@@ -414,6 +445,8 @@ export function createScene(canvas, { onPick, onDblPick }) {
   // ---------- sync from game state
   function sync(G) {
     if (!G) return;
+    const key = JSON.stringify(G.board) + JSON.stringify(G.missions.routes);
+    if (boardKey !== key) { boardKey = key; layBoard(G); }
     // survivor
     if (survivorId !== G.survivor) {
       if (survivorFig) scene.remove(survivorFig);
@@ -474,16 +507,7 @@ export function createScene(canvas, { onPick, onDblPick }) {
       }
     }
     setHand(G.hand);
-    // objective tokens
-    const ts = `${G.power}|${G.antenna}|${G.evacRound}`;
-    if (tokState.k !== ts) {
-      tokState.k = ts;
-      setToken(tokPower, '⚡', G.power ? '#d4a017' : '#444', G.power ? 'ON' : 'OFF');
-      setToken(tokAntenna, '📡', G.antenna ? '#2e8b57' : '#444', G.antenna ? 'FIXED' : 'BROKEN');
-      setToken(tokEvac, '🚁', G.evacRound ? '#c0392b' : '#444', G.evacRound ? `ROUND ${G.evacRound}` : 'NO CALL');
-      tokPower.material[1].emissive?.setHex(G.power ? 0x332200 : 0);
-    }
-    heli.visible = !!(G.evacRound && G.round >= G.evacRound);
+    syncMissions(G);
     syncBadges(G);
     lamp.color.set(G.power ? '#ffd8a0' : '#ffb070'); lamp.intensity = G.power ? 40 : 18;
     // highlights: current tile + legal moves
@@ -637,7 +661,7 @@ export function createScene(canvas, { onPick, onDblPick }) {
     }
     for (const c of Object.values(cubes)) moveToward(c, k, false);
     stormMarker.position.x += (stormMarkerTargetX - stormMarker.position.x) * k;
-    if (heli.visible && heli.userData.rotor) heli.userData.rotor.rotation.y += raw * 12;
+    for (const v of vehicles) if (v.group.userData.rotor) v.group.userData.rotor.rotation.y += raw * 12;
     animateDice(raw);
     if (labelsOn) for (const s of Object.values(badges)) {   // shrink labels as the camera gets close
       const f = Math.min(1, Math.max(0.4, camera.position.distanceTo(s.position) / 20));

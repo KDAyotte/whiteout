@@ -1,6 +1,6 @@
 # WHITEOUT — Kessel Ridge Station
 
-*An original solo survival game. Rules v0.2. These match the digital version, which applies every rule for you.*
+*An original solo survival game. Rules v0.3. These match the digital version, which applies every rule for you.*
 
 A blizzard has cut off Kessel Ridge, a research station high in the mountains. Something in the
 Virology Lab got loose, and most of the staff are now walking dead. You are the last survivor
@@ -21,7 +21,7 @@ game saves itself after every action, so you can close the tab and pick it up ag
 - **Floating labels** over every room show its zombies 🧟, crates 📦 and objective status. A
   **red label marked 🎯 IN RANGE** means you can shoot into that room. **L** turns the labels on or off.
 - **Missions** (button or **M**, or click the checklist on the left) shows every step of both
-  escape routes: where to go, what you still need, what it costs, and where the items can be found.
+  of this game's escape routes: where to go, what you still need, what it costs, and where the items can be found.
   *Show on board* flies the camera there.
 - **H** hides the panels so you can see the whole table.
 
@@ -36,16 +36,31 @@ On a small screen, the game switches to a phone layout. It works upright, but si
   Tap a tab to open its panel and tap it again to close it. The Actions tab glows red when zombies are in your room.
 - Phones start on **Low** graphics. You can raise it in ☰ Menu if your phone handles it.
 
+## A new station every game
+
+- **The board**: the 13 locations land in new places, joined by new paths. You can always walk between
+  all the indoor rooms without going outside, and the Virology Lab is never next to your start.
+- **The missions**: two of the eight escape routes below are on offer, never one from your previous game.
+  Their places, items and waiting times change too.
+
 ## How to win
 
-Escape by one of two routes:
+Finish every step of **either** route, in order. Open **Missions** to see this game's steps.
+You need the listed cards in your backpack. Some are spent, some you keep.
 
-1. **Helicopter evac**
-   1. **Restore Power** at the Generator Shed: spend a *Fuel Can* and *Spare Parts* (1 Action).
-   2. **Repair the Antenna** at the Radio Tower: needs Power ON and a *Toolkit* (2 Actions). You keep the Toolkit.
-   3. **Call Evac** from the Command Room (1 Action). The helicopter lands 3 rounds later.
-   4. **Board** at the Helipad once it has landed (1 Action).
-2. **Snowcat**: at the Garage, with *Snowcat Keys*, a *Fuel Can* and *Spare Parts*, spend 2 Actions.
+| Route | Steps |
+|---|---|
+| 🚁 Helicopter evac | Restore Power, fix the Antenna, Call Evac, then board at the Helipad when it lands |
+| 🚜 Snowcat | Get into the Garage and start the Snowcat |
+| 🎿 The old ski trail | Map the trail, pack for the cold, ski out |
+| 🚚 Rescue convoy | Restore Power, radio the convoy, light up the road, climb aboard when it arrives |
+| 🔥 Signal the search helicopter | Build a fire, light it, reach the pickup point when the helicopter arrives |
+| 🧪 Carry out the cure | Take a sample, culture the serum, send the results, meet the quarantine team |
+| 🔒 Retake the station | Seal the lab, destroy enough zombies, lock the station down |
+| 🕳️ The service tunnel | Find the plans, force the hatch, crawl to safety |
+
+**Restore Power** at the Generator Shed is possible in every game, even when no route needs it, because it
+stops the Lights Flicker threat.
 
 ## How to lose
 
@@ -98,7 +113,7 @@ Your survivor starts in the **Dormitory** with Health 5, Warmth 5, Noise 0 and 2
 | Survivor | Ability |
 |---|---|
 | **Dr. Mara Velez**, Glaciologist | Your first Outdoor Move each round costs no Warmth. |
-| **Jonas Kett**, Station Mechanic | Repairing the Antenna or the Snowcat takes 1 Action instead of 2. Scrap Metal counts as Spare Parts. |
+| **Jonas Kett**, Station Mechanic | Mission steps that cost 2 Actions cost him 1. Scrap Metal counts as Spare Parts. |
 | **Priya Anand**, Medic | All your healing heals +1. Once per game, when you would drop to 0 Health, go to 1 instead. |
 | **"Tuck" Hollis**, Security Chief | Starts with a Service Pistol and 4 Ammo. Gun attacks make only +1 Noise. |
 
@@ -110,15 +125,17 @@ Your survivor starts in the **Dormitory** with Health 5, Warmth 5, Noise 0 and 2
 | Mess Hall | Indoor | 2 | **Hot stove**: +1 Warmth and heal 1 (once per round). |
 | Med Bay | Indoor | 2 | **Treat wounds**: heal 2 (once per round). |
 | Virology Lab | Indoor | 2 | Searching here: draw 2, keep 1. |
-| Command Room | Indoor | 1 | **Call Evac**. |
+| Command Room | Indoor | 1 | Mission steps only. |
 | Storage | Indoor | 3 | Searching here: draw 2, keep both, +1 extra Noise. |
 | Workshop | Indoor | 2 | **Tinker**: discard 2 cards to take Spare Parts from the deck or discard pile. |
-| Generator Shed | Outdoor | 1 | **Restore Power**. |
+| Generator Shed | Outdoor | 1 | **Restore Power** (the items vary). |
 | Fuel Depot | Outdoor | 1 | **Siphon**: gain a Fuel Can (2 per game). +2 Noise. |
-| Garage | Outdoor | 2 | **Escape by Snowcat**. |
-| Radio Tower | Outdoor | 0 | **Repair Antenna**. |
+| Garage | Outdoor | 2 | Mission steps only. |
+| Radio Tower | Outdoor | 0 | Mission steps only. |
 | Weather Hut | Outdoor | 1 | **Forecast**: look at the top 2 Threat cards and swap their order if you like. |
-| Helipad | Outdoor | 0 | **Board** the helicopter once it has landed. |
+| Helipad | Outdoor | 0 | Mission steps only. |
+
+Any location can also host mission steps. A location with no ability and no mission this game gets 1 extra crate.
 
 ## Supply deck (31 cards)
 
@@ -134,9 +151,9 @@ Your survivor starts in the **Dormitory** with Health 5, Warmth 5, Noise 0 and 2
 | Med Kit / Bandages | 2 / 2 | Heal 2 / heal 1 |
 | Thermal Blanket / Hand Warmers | 2 / 2 | +3 / +2 Warmth |
 | Energy Bar | 2 | +1 Action this round |
-| Fuel Can, Spare Parts | 2, 2 | Objective items |
-| Toolkit, Snowcat Keys | 1, 1 | Objective items |
-| Scrap Metal | 2 | Junk (Tinker fodder; Spare Parts for Jonas) |
+| Fuel Can, Spare Parts | 2, 2 | Mission items |
+| Toolkit, Snowcat Keys | 1, 1 | Mission items |
+| Scrap Metal | 2 | Tinker fodder, used by some missions; Spare Parts for Jonas |
 | Ambush! | 2 | A zombie appears on your tile |
 
 ## Threat deck (20 cards)
