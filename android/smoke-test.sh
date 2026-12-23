@@ -10,14 +10,20 @@ logged() { for _ in $(seq "$2"); do if adb logcat -d | grep "$1" > /dev/null; th
 
 adb shell settings put global hide_error_dialogs 1   # a slow emulator's own apps freeze and cover the game
 adb shell settings put secure immersive_mode_confirmations confirmed   # skip the "Viewing full screen" tip
+quiet_launcher() { adb shell am force-stop com.google.android.apps.nexuslauncher; }   # it can freeze before the setting above applies; stopping it closes its dialog
+quiet_launcher
 adb install -r "$1"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
 logged "whiteout: ready" 60
 sleep 8; shot start-screen
 # the Start button, by its place on a Pixel 6 held upright (Android's UI tools can't see inside web content)
-adb shell input tap 672 2192
-logged "whiteout: game started" 10
+for _ in 1 2 3 4 5; do
+  quiet_launcher; sleep 3
+  adb shell input tap 672 2192; sleep 5
+  if adb logcat -d | grep "whiteout: game started" > /dev/null; then break; fi
+done
+logged "whiteout: game started" 1
 sleep 8; running; shot missions
 adb shell input keyevent KEYCODE_BACK      # closes the missions, not the app
 sleep 8; running; shot board
