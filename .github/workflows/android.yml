@@ -49,7 +49,12 @@ jobs:
           script: bash android/smoke-test.sh whiteout.apk
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: smoke-test, path: "start-screen.png\nlogcat.txt" }
+        with: { name: smoke-test, path: "*.png\nlogcat.txt" }
+      - name: Thumbnail of the screens (base64 JPEG)
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null
+          convert $(ls start-screen.png missions.png board.png failure.png 2> /dev/null) -resize 400x +append -quality 60 jpeg:- | base64 -w 1000
 
   # Every push to main replaces the download at releases/latest/download/whiteout.apk
   release:
