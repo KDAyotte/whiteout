@@ -18,6 +18,7 @@ tap() {
 }
 
 adb shell settings put global hide_error_dialogs 1   # a slow emulator's own apps freeze and cover the game
+adb shell settings put secure immersive_mode_confirmations confirmed   # skip the "Viewing full screen" tip
 adb install -r "$1"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
