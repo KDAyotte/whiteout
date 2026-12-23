@@ -1,5 +1,6 @@
 package io.github.kdayotte.whiteout;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
@@ -67,7 +68,8 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    @SuppressWarnings("deprecation")   // still how Back arrives before Android 13
+    @SuppressLint("GestureBackNavigation")   // only for Android 12 and older; newer versions use the callback above
+    @SuppressWarnings("deprecation")
     public void onBackPressed() {
         goBack();
     }
