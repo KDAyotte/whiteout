@@ -318,6 +318,7 @@ async function startScreen() {
   game.newGame(surv, diff);
   scene.setView('overview');
   missionsModal();   // this game's ways out
+  console.log('whiteout: game started');
 }
 function quickRules() {
   return openModal(`<h2>Quick rules</h2><div style="text-align:left;max-width:680px;line-height:1.55;font-size:14.5px">
@@ -383,5 +384,5 @@ preloadArt().then(() => {
   const boot = $('#boot'); if (boot && !$('#bootMsg').style.whiteSpace) boot.style.display = 'none';
   startScreen();
   window.__whiteout = { game, scene };
-  console.log('whiteout: ready');   // the Android smoke test waits for this
+  console.log('whiteout: ready');   // the Android smoke test waits for these messages
 });

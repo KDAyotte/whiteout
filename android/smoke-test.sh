@@ -6,29 +6,18 @@ APP=io.github.kdayotte.whiteout
 shot() { adb exec-out screencap -p > "$1.png"; }
 fail() { echo "$1"; shot failure; adb logcat -d > logcat.txt; grep -iE "chromium|AndroidRuntime|whiteout" logcat.txt | tail -40; exit 1; }
 running() { adb shell pidof "$APP" > /dev/null || fail "The app is not running"; }
-# Taps the button with this label, found through the accessibility tree.
-tap() {
-  for _ in 1 2 3 4 5; do
-    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-    at=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' ') || true
-    if [ -n "$at" ]; then set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return; fi
-    sleep 3
-  done
-  fail "No button called $1"
-}
+logged() { for _ in $(seq "$2"); do if adb logcat -d | grep "$1" > /dev/null; then return; fi; sleep 3; done; fail "Never logged: $1"; }
 
 adb shell settings put global hide_error_dialogs 1   # a slow emulator's own apps freeze and cover the game
 adb shell settings put secure immersive_mode_confirmations confirmed   # skip the "Viewing full screen" tip
 adb install -r "$1"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
-for _ in $(seq 60); do
-  if adb logcat -d | grep "whiteout: ready" > /dev/null; then ready=1; break; fi
-  sleep 3
-done
-[ -n "${ready:-}" ] || fail "The game did not load"
+logged "whiteout: ready" 60
 sleep 8; shot start-screen
-tap Start
+# the Start button, by its place on a Pixel 6 held upright (Android's UI tools can't see inside web content)
+adb shell input tap 672 2192
+logged "whiteout: game started" 10
 sleep 8; running; shot missions
 adb shell input keyevent KEYCODE_BACK      # closes the missions, not the app
 sleep 8; running; shot board
