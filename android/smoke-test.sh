@@ -10,13 +10,14 @@ running() { adb shell pidof "$APP" > /dev/null || fail "The app is not running";
 tap() {
   for _ in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-    at=$(adb shell cat /sdcard/ui.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' ') || true
+    at=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' ') || true
     if [ -n "$at" ]; then set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); return; fi
     sleep 3
   done
   fail "No button called $1"
 }
 
+adb shell settings put global hide_error_dialogs 1   # a slow emulator's own apps freeze and cover the game
 adb install -r "$1"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
@@ -31,6 +32,7 @@ sleep 8; running; shot missions
 adb shell input keyevent KEYCODE_BACK      # closes the missions, not the app
 sleep 8; running; shot board
 adb logcat -d > logcat.txt
-if grep -q "FATAL EXCEPTION" logcat.txt; then fail "The app crashed"; fi
+if grep -A2 "FATAL EXCEPTION" logcat.txt | grep "$APP"; then fail "The app crashed"; fi
+if grep "ANR in $APP" logcat.txt; then fail "The app froze"; fi
 adb shell dumpsys activity activities | grep -E "topResumedActivity.*$APP" || fail "Back closed the app"
 echo "The game started"
