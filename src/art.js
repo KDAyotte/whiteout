@@ -139,6 +139,7 @@ export function backCanvas(kind) {
 const tileCache = {};
 let snowImg = null;
 export function setSnowImage(im) { snowImg = im; for (const k of Object.keys(tileCache)) if (!ART['l-' + k]) delete tileCache[k]; }
+export function clearTiles() { for (const k of Object.keys(tileCache)) delete tileCache[k]; }   // tile text changes with every game
 export function tileCanvas(l) {
   if (tileCache[l.id]) return tileCache[l.id];
   if (ART['l-' + l.id]) return tileCache[l.id] = paintedTile(l, ART['l-' + l.id]);
@@ -167,9 +168,6 @@ export function tileCanvas(l) {
   ctx.fillText(l.icon, 90, 165);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#1f242b'; ctx.font = '26px "Segoe UI",sans-serif';
   wrap(ctx, l.text, 180, 130, 440, 33);
-  ctx.font = 'bold 18px "Segoe UI",sans-serif'; ctx.fillStyle = '#5a5245';
-  ctx.fillText('CRATES', 24, 418);
-  for (let i = 0; i < l.crates; i++) { ctx.strokeStyle = '#8a6d2a'; ctx.lineWidth = 3; ctx.strokeRect(104 + i * 34, 398, 26, 26); }
   ctx.strokeStyle = l.out ? '#6d93b3' : '#2f3947'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, 630, 430);
   return tileCache[l.id] = cv;
 }
@@ -199,7 +197,6 @@ function paintedTile(l, im) {
     if (y < 392 || size <= 17) break; size -= 1;
   }
   ctx.font = `${size}px "Segoe UI",sans-serif`; wrap(ctx, l.text, 28, 318, 584, size * 1.25);
-  ctx.font = 'bold 16px "Segoe UI",sans-serif'; ctx.fillStyle = '#c9b98f'; ctx.fillText(`CRATES ${l.crates}`, 520, 416);
   ctx.strokeStyle = l.out ? '#8fb6d6' : '#3a4657'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 632, 432);
   return cv;
 }

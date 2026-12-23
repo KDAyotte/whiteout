@@ -1,0 +1,10 @@
+<!-- A snowy ridge, the lit window of the station, and falling snow -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1A2A36" android:pathData="M0,88 L34,46 L48,62 L66,34 L108,88 L108,108 L0,108 Z" />
+    <path android:fillColor="#F2F8FC" android:pathData="M66,34 L79.5,51.4 L73,49 L68,55 L62,49 L56,51 Z" />
+    <path android:fillColor="#F2F8FC" android:pathData="M34,46 L42,55.1 L37,54 L33,58 L27,54.6 Z" />
+    <path android:fillColor="#F2F8FC" android:pathData="M0,82 Q28,70 54,78 T108,78 L108,108 L0,108 Z" />
+    <path android:fillColor="#0C0F13" android:pathData="M42,78 L42,68 L52,61 L62,68 L62,78 Z" />
+    <path android:fillColor="#FFB347" android:pathData="M48,69 L56,69 L56,75 L48,75 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M32,32 m-2,0 a2,2 0,1 1,4 0 a2,2 0,1 1,-4 0 M46,40 m-1.5,0 a1.5,1.5 0,1 1,3 0 a1.5,1.5 0,1 1,-3 0 M52,26 m-2,0 a2,2 0,1 1,4 0 a2,2 0,1 1,-4 0 M80,32 m-2,0 a2,2 0,1 1,4 0 a2,2 0,1 1,-4 0 M84,50 m-1.5,0 a1.5,1.5 0,1 1,3 0 a1.5,1.5 0,1 1,-3 0" />
+</vector>

@@ -1,0 +1,71 @@
+name: Android app
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:android
+      - run: ./gradlew --no-daemon lintRelease assembleRelease
+        working-directory: android
+      - run: mv android/app/build/outputs/apk/release/app-release.apk whiteout.apk
+      - uses: actions/upload-artifact@v6
+        with: { name: whiteout-apk, path: whiteout.apk }
+
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: { sparse-checkout: android }
+      - uses: actions/download-artifact@v6
+        with: { name: whiteout-apk }
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          script: bash android/smoke-test.sh whiteout.apk
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: smoke-test, path: "*.png\nlogcat.txt" }
+      - name: Thumbnail of the screens (base64 JPEG)
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null
+          convert $(ls start-screen.png missions.png board.png failure.png 2> /dev/null) -resize 400x +append -quality 60 jpeg:- | base64 -w 1000
+
+  # Every push to main replaces the download at releases/latest/download/whiteout.apk
+  release:
+    if: github.event_name == 'push'
+    needs: [build, smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: whiteout-apk }
+      - run: gh release create "android-${{ github.run_number }}" whiteout.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Whiteout for Android (build ${{ github.run_number }})" --notes "Download whiteout.apk on your Android phone or tablet and open it to install."
+        env:
+          GH_TOKEN: ${{ github.token }}

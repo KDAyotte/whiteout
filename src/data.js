@@ -1,29 +1,25 @@
 // All game content for WHITEOUT (original).
 
+// x, z and the paths between tiles change every game: see board.js. `text` is filled in per game (missions.js).
+const loc = (id, name, out, crates, icon, ability = '') => ({ id, name, out, crates, icon, ability, text: ability, x: 0, z: 0 });
 export const LOCS = [
-  { id:'dorm',     name:'Dormitory',      x:0,    z:3,    out:false, crates:1, icon:'🛏️', text:'Start here.\nREST: +2 Warmth.' },
-  { id:'mess',     name:'Mess Hall',      x:-4.6, z:3,    out:false, crates:2, icon:'🍲', text:'HOT STOVE: +1 Warmth and heal 1 (once per round).' },
-  { id:'med',      name:'Med Bay',        x:4.6,  z:3,    out:false, crates:2, icon:'✚',  text:'TREAT WOUNDS: heal 2 (once per round).' },
-  { id:'viro',     name:'Virology Lab',   x:-4.6, z:-0.6, out:false, crates:2, icon:'☣️', text:'SEARCH here: draw 2, keep 1.\nThe outbreak started here.' },
-  { id:'command',  name:'Command Room',   x:0,    z:-0.6, out:false, crates:1, icon:'🖥️', text:'OBJECTIVE: Call Evac (Antenna repaired). The helicopter lands 3 rounds later.' },
-  { id:'storage',  name:'Storage',        x:4.6,  z:-0.6, out:false, crates:3, icon:'📦', text:'SEARCH here: draw 2, keep both. +1 extra Noise.' },
-  { id:'workshop', name:'Workshop',       x:9.2,  z:-0.6, out:false, crates:2, icon:'🔧', text:'TINKER: discard 2 cards to take Spare Parts.' },
-  { id:'gen',      name:'Generator Shed', x:-9.2, z:-0.6, out:true,  crates:1, icon:'⚡', text:'OBJECTIVE: Restore Power (spend Fuel Can + Spare Parts).' },
-  { id:'fuel',     name:'Fuel Depot',     x:-9.2, z:3.8,  out:true,  crates:1, icon:'⛽', text:'SIPHON: take a Fuel Can (2 per game). +2 Noise.' },
-  { id:'garage',   name:'Garage',         x:9.2,  z:3.8,  out:true,  crates:2, icon:'🚜', text:'ESCAPE by Snowcat: spend Keys + Fuel Can + Spare Parts, 2 Actions.' },
-  { id:'radio',    name:'Radio Tower',    x:-2.3, z:-5.4, out:true,  crates:0, icon:'📡', text:'OBJECTIVE: Repair Antenna (Power ON + Toolkit, 2 Actions).' },
-  { id:'weather',  name:'Weather Hut',    x:-8.2, z:-5.4, out:true,  crates:1, icon:'🌡️', text:'FORECAST: look at the top 2 Threat cards and reorder them.' },
-  { id:'heli',     name:'Helipad',        x:4.6,  z:-5.4, out:true,  crates:0, icon:'🚁', text:'EVAC POINT: board the helicopter once it has landed.' },
-];
-export const EDGES = [
-  ['dorm','mess'],['dorm','med'],['dorm','command'],['mess','viro'],['viro','command'],
-  ['command','storage'],['med','storage'],['storage','workshop'],
-  ['mess','fuel'],['viro','gen'],['gen','fuel'],['med','garage'],['workshop','garage'],
-  ['command','radio'],['radio','heli'],['workshop','heli'],['gen','weather'],['weather','radio'],
+  loc('dorm',     'Dormitory',      false, 1, '🛏️', 'Start here.\nREST: +2 Warmth.'),
+  loc('mess',     'Mess Hall',      false, 2, '🍲', 'HOT STOVE: +1 Warmth and heal 1 (once per round).'),
+  loc('med',      'Med Bay',        false, 2, '✚',  'TREAT WOUNDS: heal 2 (once per round).'),
+  loc('viro',     'Virology Lab',   false, 2, '☣️', 'SEARCH here: draw 2, keep 1.\nThe outbreak started here.'),
+  loc('command',  'Command Room',   false, 1, '🖥️'),
+  loc('storage',  'Storage',        false, 3, '📦', 'SEARCH here: draw 2, keep both. +1 extra Noise.'),
+  loc('workshop', 'Workshop',       false, 2, '🔧', 'TINKER: discard 2 cards to take Spare Parts.'),
+  loc('gen',      'Generator Shed', true,  1, '⚡'),
+  loc('fuel',     'Fuel Depot',     true,  1, '⛽', 'SIPHON: take a Fuel Can (2 per game). +2 Noise.'),
+  loc('garage',   'Garage',         true,  2, '🚜'),
+  loc('radio',    'Radio Tower',    true,  0, '📡'),
+  loc('weather',  'Weather Hut',    true,  1, '🌡️', 'FORECAST: look at the top 2 Threat cards and reorder them.'),
+  loc('heli',     'Helipad',        true,  0, '🚁'),
 ];
 export const LOC = Object.fromEntries(LOCS.map(l => [l.id, l]));
-export const ADJ = Object.fromEntries(LOCS.map(l => [l.id, []]));
-for (const [a, b] of EDGES) { ADJ[a].push(b); ADJ[b].push(a); }
+export const EDGES = [];                                             // [from, to] pairs of the current board
+export const ADJ = Object.fromEntries(LOCS.map(l => [l.id, []]));    // neighbours on the current board
 
 export const TYPE_STYLE = {
   melee:     { label:'Melee Weapon',   col:'#8a3324' },
@@ -51,11 +47,11 @@ export const CARDS = {
   blanket:  { title:'Thermal Blanket',  type:'gear',  icon:'🧣', use:{ warmth:3 },  text:'USE (free): gain 3 Warmth, then discard this card.', flavor:'Crinkly, ugly, priceless.' },
   warmers:  { title:'Hand Warmers',     type:'gear',  icon:'🔥', use:{ warmth:2 },  text:'USE (free): gain 2 Warmth, then discard this card.', flavor:'Shake to activate.' },
   bar:      { title:'Energy Bar',       type:'gear',  icon:'🍫', use:{ actions:1 }, text:'USE (free): gain 1 extra Action this round, then discard this card.', flavor:'Best before: the apocalypse.' },
-  fuel:     { title:'Fuel Can',         type:'objective', icon:'⛽', text:'Spent to Restore Power at the Generator Shed or to start the Snowcat.', flavor:'Half full. Hopefully enough.' },
-  parts:    { title:'Spare Parts',      type:'objective', icon:'⚙️', text:'Spent to Restore Power or to repair the Snowcat.', flavor:'Labeled "DO NOT TOUCH — K."' },
-  toolkit:  { title:'Toolkit',          type:'objective', icon:'🛠️', text:'Needed to Repair the Antenna. You keep it afterward.', flavor:'Everything but the right size wrench.' },
-  keys:     { title:'Snowcat Keys',     type:'objective', icon:'🔑', text:'Needed to escape by Snowcat from the Garage.', flavor:'A plastic penguin keyring.' },
-  scrap:    { title:'Scrap Metal',      type:'junk',  icon:'🔩', text:'No use on its own. Good for Tinkering at the Workshop.\n(Jonas Kett can use it as Spare Parts.)', flavor:'One person\'s junk...' },
+  fuel:     { title:'Fuel Can',         type:'objective', icon:'⛽', text:'Mission item. Often needed for the Generator, engines and fires. Check your Missions.', flavor:'Half full. Hopefully enough.' },
+  parts:    { title:'Spare Parts',      type:'objective', icon:'⚙️', text:'Mission item. Often needed for repairs. Check your Missions.', flavor:'Labeled "DO NOT TOUCH — K."' },
+  toolkit:  { title:'Toolkit',          type:'objective', icon:'🛠️', text:'Mission item. Needed for some repairs. You keep it afterward.', flavor:'Everything but the right size wrench.' },
+  keys:     { title:'Snowcat Keys',     type:'objective', icon:'🔑', text:'Mission item. Starts the Snowcat, if it is one of this game\'s escape routes.', flavor:'A plastic penguin keyring.' },
+  scrap:    { title:'Scrap Metal',      type:'junk',  icon:'🔩', text:'Some missions can use it. Good for Tinkering at the Workshop.\n(Jonas Kett can use it as Spare Parts.)', flavor:'One person\'s junk...' },
   ambush:   { title:'Ambush!',          type:'event', icon:'🧟', text:'When you draw this, a zombie lurches out: place 1 zombie on your tile. Then discard this card.', flavor:'It was in the walk-in freezer.' },
 };
 export const SUPPLY_LIST = [
@@ -87,7 +83,7 @@ export const SURVIVORS = {
   mara:  { title:'Dr. Mara Velez',  role:'Glaciologist',     icon:'🧑‍🔬', ammo:2, start:[],
            text:'Your first Outdoor Move each round costs no Warmth.', flavor:'"I\'ve walked this ridge in worse."' },
   jonas: { title:'Jonas Kett',      role:'Station Mechanic', icon:'👷', ammo:2, start:[],
-           text:'Repairing the Antenna or the Snowcat takes 1 Action instead of 2. Scrap Metal counts as Spare Parts.', flavor:'"It\'s not broken. It\'s mine."' },
+           text:'Mission steps that cost 2 Actions cost him 1. Scrap Metal counts as Spare Parts.', flavor:'"It\'s not broken. It\'s mine."' },
   priya: { title:'Priya Anand',     role:'Medic',            icon:'🧑‍⚕️', ammo:2, start:[],
            text:'All your healing heals +1. Once per game, when you would drop to 0 Health, go to 1 instead.', flavor:'"Hold still. This will sting."' },
   tuck:  { title:'"Tuck" Hollis',   role:'Security Chief',   icon:'👮', ammo:4, start:['pistol'],

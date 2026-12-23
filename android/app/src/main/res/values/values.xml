@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Whiteout</string>
+    <color name="night">#0C0F13</color>
+    <style name="Game" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:colorPrimary">@color/night</item>
+    </style>
+</resources>
